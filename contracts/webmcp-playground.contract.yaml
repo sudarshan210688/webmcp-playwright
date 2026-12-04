@@ -1,0 +1,1094 @@
+# Generated from webmcp-playground.contract.json by "npm run contract:export". Do not edit by hand.
+$schema: ./contract.schema.json
+contract: webmcp-playground
+version: 1.1.0
+title: WebMCP Playground tool contract
+description: Tools registered by WebMCP Playground (demo-shop). Mirrors Shopify's storefront WebMCP cart contract. © 2026 Sudarshan Ramanujam.
+page: http://localhost:4173/
+conventions:
+  result: "Every tool returns { content: [{ type: 'text', text: JSON }], structuredContent, isError? }. Schemas below describe structuredContent."
+  errors: "Errors are returned, not thrown: isError true plus at least one messages[] entry of type 'error'."
+  ids: Variant GIDs go in carts; product GIDs or handles go to get_product; line GIDs go in update_cart cart.line_items[n].id; update_cart's top-level id is the cart id.
+  money: Amounts are integers in minor units (paise).
+  examples: given.cart = lines to set up first (empty list = never-created cart). '{{lines[0].id}}' and '{{cart.id}}' are replaced with ids from the given cart. expect.match is a partial deep match (arrays matched by index); expect.lengths checks array lengths; expect.messages lists codes that must appear; cartUnchanged means get_cart is identical before and after; then runs a follow-up tool.
+  refs: $ref values point into this file's $defs; the shop inlines them before registerTool.
+rules:
+  - id: R1
+    text: create_cart works only on an empty cart; otherwise it returns the cart unchanged with cart_not_empty.
+    tools:
+      - create_cart
+  - id: R2
+    text: "update_cart is a full replacement: lines not listed are removed."
+    tools:
+      - update_cart
+  - id: R3
+    text: A listed line with its id keeps that id; a variant without a line id gets a new line, added first.
+    tools:
+      - update_cart
+  - id: R4
+    text: Quantity is absolute (2 means 2, not 2 more).
+    tools:
+      - create_cart
+      - update_cart
+  - id: R5
+    text: update_cart with line_items [] empties the cart; without line_items nothing changes (unchanged).
+    tools:
+      - update_cart
+  - id: R6
+    text: item_count is the sum of quantities; total_price.amount is the sum of unit price x quantity.
+    tools:
+      - get_cart
+      - create_cart
+      - update_cart
+  - id: R7
+    text: cancel_cart returns the true previous_item_count; the cart keeps its id.
+    tools:
+      - cancel_cart
+  - id: R8
+    text: Errors return isError true with an error message code and never change the cart.
+    tools:
+      - create_cart
+      - update_cart
+      - get_product
+  - id: R9
+    text: Read-only tools never change the cart.
+    tools:
+      - search_catalog
+      - get_product
+      - get_cart
+  - id: R10
+    text: In reload mode (?reload=1) every successful cart change reloads the page and the tools register again.
+    tools:
+      - create_cart
+      - update_cart
+      - cancel_cart
+  - id: R11
+    text: search_catalog ignores filler words and plurals, ranks by matched words, and returns the first available variant as variant_id.
+    tools:
+      - search_catalog
+  - id: R12
+    text: "UI parity: after any change, the header bag count equals item_count and the drawer lines equal line_items."
+    tools:
+      - create_cart
+      - update_cart
+      - cancel_cart
+  - id: R13
+    text: "Every tool checks its input against its own inputSchema: input that breaks it returns isError with invalid_input and changes nothing."
+    tools:
+      - search_catalog
+      - get_product
+      - create_cart
+      - update_cart
+tools:
+  - name: search_catalog
+    description: "Search the store catalog by keywords. Read-only: never changes the cart. Each product carries variant_id (its first available variant); call get_product to choose a specific option such as size."
+    annotations:
+      readOnlyHint: true
+      untrustedContentHint: true
+    mutating: false
+    inputSchema:
+      type: object
+      required:
+        - catalog
+      properties:
+        catalog:
+          type: object
+          required:
+            - query
+          properties:
+            query:
+              type: string
+              description: Search words, e.g. "balm" or "legging".
+            pagination:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 10
+                  default: 5
+    outputSchema:
+      $ref: "#/$defs/SearchResult"
+    errorOutputSchema:
+      $ref: "#/$defs/ErrorResult"
+    errors:
+      - code: invalid_input
+        when: "input breaks the inputSchema: catalog or catalog.query missing or wrong type, pagination.limit not an integer from 1 to 10"
+    rules:
+      - R9
+      - R11
+      - R13
+    examples:
+      - name: finds phones for 'search mobile'
+        given:
+          cart: []
+        input:
+          catalog:
+            query: search mobile
+            pagination:
+              limit: 4
+        expect:
+          isError: false
+          lengths:
+            products: 4
+          match:
+            products:
+              - title: Nova X1 5G
+                variant_id: gid://shopify/ProductVariant/50000000000101
+      - name: plural 'shoes' finds the 3 shoes
+        given:
+          cart: []
+        input:
+          catalog:
+            query: shoes
+            pagination:
+              limit: 10
+        expect:
+          isError: false
+          lengths:
+            products: 3
+      - name: no match returns an empty list
+        given:
+          cart: []
+        input:
+          catalog:
+            query: xyz
+        expect:
+          isError: false
+          lengths:
+            products: 0
+      - name: sold-out product is listed as unavailable
+        given:
+          cart: []
+        input:
+          catalog:
+            query: silicone grip cover
+        expect:
+          isError: false
+          match:
+            products:
+              - title: Silicone Grip Cover
+                available: false
+  - name: get_product
+    description: Get one product with all its variants, prices and availability. Read-only. Optionally pass selected_options to find the matching variant.
+    annotations:
+      readOnlyHint: true
+      untrustedContentHint: true
+    mutating: false
+    inputSchema:
+      type: object
+      required:
+        - catalog
+      properties:
+        catalog:
+          type: object
+          required:
+            - id
+          properties:
+            id:
+              type: string
+              description: Product GID, handle, or URL path such as "/products/everyday-lip-balm".
+            selected_options:
+              type: array
+              items:
+                type: object
+                required:
+                  - name
+                  - value
+                properties:
+                  name:
+                    type: string
+                  value:
+                    type: string
+    outputSchema:
+      $ref: "#/$defs/Product"
+    errorOutputSchema:
+      $ref: "#/$defs/ErrorResult"
+    errors:
+      - code: product_not_found
+        when: catalog.id is not a known product GID, handle or URL path
+      - code: invalid_input
+        when: "input breaks the inputSchema: catalog or catalog.id missing or not a string, selected_options malformed"
+    rules:
+      - R8
+      - R9
+      - R13
+    examples:
+      - name: by GID returns all variants
+        given:
+          cart: []
+        input:
+          catalog:
+            id: gid://shopify/Product/9100000000001
+        expect:
+          isError: false
+          lengths:
+            variants: 4
+          match:
+            title: Nova X1 5G
+            selected_variant: null
+      - name: selected_options finds the sold-out variant
+        given:
+          cart: []
+        input:
+          catalog:
+            id: pixelo-a3
+            selected_options:
+              - name: Color
+                value: Coral
+        expect:
+          isError: false
+          match:
+            selected_variant:
+              id: gid://shopify/ProductVariant/50000000000402
+              available: false
+      - name: unknown product is an error
+        given:
+          cart: []
+        input:
+          catalog:
+            id: no-such-product
+        expect:
+          isError: true
+          messages:
+            - product_not_found
+  - name: get_cart
+    description: "Get the shopper's current cart: id, every line (line id, product and variant titles, variant id, unit price, quantity, line price) and totals. Read-only."
+    annotations:
+      readOnlyHint: true
+      untrustedContentHint: true
+    mutating: false
+    inputSchema:
+      type: object
+      properties: {}
+    outputSchema:
+      $ref: "#/$defs/Cart"
+    errors: []
+    rules:
+      - R6
+      - R9
+    examples:
+      - name: never-created cart is empty
+        given:
+          cart: []
+        input: {}
+        expect:
+          isError: false
+          match:
+            id: ""
+            item_count: 0
+            total_price: null
+          messages:
+            - empty_cart
+      - name: reads one line
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input: {}
+        expect:
+          isError: false
+          lengths:
+            line_items: 1
+          match:
+            item_count: 1
+            total_price:
+              amount: 2499900
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000101
+  - name: create_cart
+    description: "Create the cart with the given items. Only for an empty cart: if the cart already has items it is returned unchanged with an error; use update_cart instead."
+    annotations:
+      untrustedContentHint: true
+    mutating: true
+    inputSchema:
+      type: object
+      required:
+        - cart
+      properties:
+        cart:
+          type: object
+          required:
+            - line_items
+          properties:
+            line_items:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                type: object
+                required:
+                  - item
+                  - quantity
+                properties:
+                  item:
+                    type: object
+                    required:
+                      - id
+                    properties:
+                      id:
+                        type: string
+                        description: 'ProductVariant GID such as "gid://shopify/ProductVariant/50000000000101": variant_id from search_catalog, variants[].id from get_product, or line_items[].item.id from a cart result.'
+                  quantity:
+                    type: integer
+                    minimum: 1
+                    description: How many of this item the line holds (absolute, not added).
+    outputSchema:
+      $ref: "#/$defs/ActiveCart"
+    errorOutputSchema:
+      $ref: "#/$defs/Cart"
+    errors:
+      - code: cart_not_empty
+        when: the cart already has items; it is returned unchanged
+      - code: invalid_input
+        when: "input breaks the inputSchema: cart or line_items missing, empty, over 100, or item.id missing / not a string"
+      - code: invalid_quantity
+        when: quantity is not an integer >= 1
+      - code: invalid_variant
+        when: item.id is not a known ProductVariant GID (hint given when it is a product id)
+      - code: sold_out
+        when: the variant is unavailable
+    rules:
+      - R1
+      - R4
+      - R6
+      - R8
+      - R10
+      - R12
+      - R13
+    examples:
+      - name: creates a cart with one item
+        given:
+          cart: []
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000101
+                quantity: 1
+        expect:
+          isError: false
+          lengths:
+            line_items: 1
+          match:
+            item_count: 1
+            currency: INR
+            total_price:
+              amount: 2499900
+          messages:
+            - applied
+      - name: quantity 2 counts as 2 units
+        given:
+          cart: []
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000501
+                quantity: 2
+        expect:
+          isError: false
+          match:
+            item_count: 2
+            total_price:
+              amount: 899800
+      - name: refuses a cart that already has items
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000201
+                quantity: 1
+        expect:
+          isError: true
+          messages:
+            - cart_not_empty
+          cartUnchanged: true
+      - name: product id instead of variant id
+        given:
+          cart: []
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/Product/9100000000001
+                quantity: 1
+        expect:
+          isError: true
+          messages:
+            - invalid_variant
+          cartUnchanged: true
+      - name: sold-out variant
+        given:
+          cart: []
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000402
+                quantity: 1
+        expect:
+          isError: true
+          messages:
+            - sold_out
+          cartUnchanged: true
+  - name: update_cart
+    description: "Set the cart to exactly the given lines. Full replacement, not a patch: lines you leave out are removed. Pass a line's id to keep it in place; quantity is absolute (2 means 2). An empty line_items empties the cart; leaving line_items out changes nothing."
+    annotations:
+      untrustedContentHint: true
+    mutating: true
+    inputSchema:
+      type: object
+      required:
+        - cart
+      properties:
+        id:
+          type: string
+          description: Optional cart id from a cart result. If it does not match the current cart, nothing changes.
+        cart:
+          type: object
+          properties:
+            line_items:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                required:
+                  - item
+                  - quantity
+                properties:
+                  id:
+                    type: string
+                    description: Existing line id (line_items[].id from a cart result). Leave out for a new item.
+                  item:
+                    type: object
+                    required:
+                      - id
+                    properties:
+                      id:
+                        type: string
+                        description: 'ProductVariant GID such as "gid://shopify/ProductVariant/50000000000101": variant_id from search_catalog, variants[].id from get_product, or line_items[].item.id from a cart result.'
+                  quantity:
+                    type: integer
+                    minimum: 1
+                    description: How many of this item the line holds (absolute, not added).
+    outputSchema:
+      $ref: "#/$defs/Cart"
+    errorOutputSchema:
+      $ref: "#/$defs/Cart"
+    errors:
+      - code: cart_mismatch
+        when: top-level id is not the current cart id (hint given when it is a line id)
+      - code: invalid_input
+        when: "input breaks the inputSchema: cart missing or not an object, line_items not an array or over 100, a line id or item.id not a string"
+      - code: invalid_quantity
+        when: quantity is not an integer >= 1
+      - code: invalid_variant
+        when: item.id is not a known ProductVariant GID
+      - code: sold_out
+        when: the variant is unavailable
+    rules:
+      - R2
+      - R3
+      - R4
+      - R5
+      - R6
+      - R8
+      - R10
+      - R12
+      - R13
+    examples:
+      - name: adds B and keeps A by its line id
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          cart:
+            line_items:
+              - id: "{{lines[0].id}}"
+                item:
+                  id: gid://shopify/ProductVariant/50000000000101
+                quantity: 1
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000201
+                quantity: 1
+        expect:
+          isError: false
+          lengths:
+            line_items: 2
+          match:
+            item_count: 2
+            total_price:
+              amount: 3799800
+          keepsLineIds:
+            - "{{lines[0].id}}"
+          messages:
+            - applied
+      - name: lines left out are removed (full replacement)
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+            - item:
+                id: gid://shopify/ProductVariant/50000000000201
+              quantity: 1
+        input:
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000201
+                quantity: 1
+        expect:
+          isError: false
+          lengths:
+            line_items: 1
+          match:
+            item_count: 1
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000201
+      - name: quantity is absolute
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          cart:
+            line_items:
+              - id: "{{lines[0].id}}"
+                item:
+                  id: gid://shopify/ProductVariant/50000000000101
+                quantity: 2
+        expect:
+          isError: false
+          match:
+            item_count: 2
+            total_price:
+              amount: 4999800
+      - name: empty line_items empties the cart
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          cart:
+            line_items: []
+        expect:
+          isError: false
+          match:
+            item_count: 0
+            line_items: []
+          messages:
+            - empty_cart
+      - name: no line_items changes nothing
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          cart: {}
+        expect:
+          isError: false
+          match:
+            item_count: 1
+          messages:
+            - unchanged
+          cartUnchanged: true
+      - name: matching cart id is accepted
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          id: "{{cart.id}}"
+          cart:
+            line_items:
+              - item:
+                  id: gid://shopify/ProductVariant/50000000000301
+                quantity: 2
+        expect:
+          isError: false
+          match:
+            item_count: 2
+            total_price:
+              amount: 12999800
+      - name: line id in the top-level id is refused
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+        input:
+          id: "{{lines[0].id}}"
+          cart:
+            line_items: []
+        expect:
+          isError: true
+          messages:
+            - cart_mismatch
+          cartUnchanged: true
+  - name: cancel_cart
+    description: Remove every item from the cart in one step.
+    annotations: {}
+    mutating: true
+    inputSchema:
+      type: object
+      properties: {}
+    outputSchema:
+      $ref: "#/$defs/CancelResult"
+    errors: []
+    rules:
+      - R7
+      - R10
+      - R12
+    examples:
+      - name: clears two items
+        given:
+          cart:
+            - item:
+                id: gid://shopify/ProductVariant/50000000000101
+              quantity: 1
+            - item:
+                id: gid://shopify/ProductVariant/50000000000201
+              quantity: 1
+        input: {}
+        expect:
+          isError: false
+          match:
+            cleared: true
+            previous_item_count: 2
+          then:
+            tool: get_cart
+            match:
+              item_count: 0
+              line_items: []
+              total_price:
+                amount: 0
+            keepsCartId: true
+      - name: cancel on a never-created cart reports 0
+        given:
+          cart: []
+        input: {}
+        expect:
+          isError: false
+          match:
+            cleared: true
+            previous_item_count: 0
+$defs:
+  Money:
+    type: object
+    additionalProperties: false
+    required:
+      - amount
+      - currency
+      - display
+    properties:
+      amount:
+        type: integer
+        minimum: 0
+        description: "Minor units (paise): 2499900 = ₹24,999.00"
+      currency:
+        const: INR
+      display:
+        type: string
+        pattern: ^₹[0-9,]+\.[0-9]{2}$
+  Message:
+    type: object
+    additionalProperties: false
+    required:
+      - type
+      - code
+      - content
+    properties:
+      type:
+        enum:
+          - info
+          - warning
+          - error
+      code:
+        enum:
+          - empty_cart
+          - applied
+          - unchanged
+          - cart_not_empty
+          - invalid_input
+          - invalid_quantity
+          - invalid_variant
+          - sold_out
+          - cart_mismatch
+          - product_not_found
+          - tool_failed
+          - invalid_json
+      content:
+        type: string
+        minLength: 1
+  Total:
+    type: object
+    additionalProperties: false
+    required:
+      - type
+      - amount
+    properties:
+      type:
+        enum:
+          - subtotal
+          - total
+      amount:
+        type: integer
+        minimum: 0
+  CartLine:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - quantity
+      - line_price
+      - totals
+      - item
+    properties:
+      id:
+        type: string
+        pattern: ^gid://shopify/CartLine/[0-9a-f-]{36}\?cart=[A-Za-z0-9_-]+$
+      quantity:
+        type: integer
+        minimum: 1
+      line_price:
+        $ref: "#/$defs/Money"
+      totals:
+        type: array
+        items:
+          $ref: "#/$defs/Total"
+      item:
+        type: object
+        additionalProperties: false
+        required:
+          - id
+          - title
+          - variant_title
+          - handle
+          - url
+          - image
+          - unit_price
+        properties:
+          id:
+            type: string
+            pattern: ^gid://shopify/ProductVariant/[0-9]+$
+          title:
+            type: string
+          variant_title:
+            type: string
+          handle:
+            type: string
+          url:
+            type: string
+            pattern: ^/products/
+          image:
+            type: string
+          unit_price:
+            $ref: "#/$defs/Money"
+  ActiveCart:
+    description: A cart with at least one line.
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - item_count
+      - total_price
+      - currency
+      - totals
+      - line_items
+      - messages
+    properties:
+      id:
+        type: string
+        pattern: ^gid://shopify/Cart/[A-Za-z0-9_-]+\?key=[0-9a-f]{32}$
+      item_count:
+        type: integer
+        minimum: 1
+      total_price:
+        $ref: "#/$defs/Money"
+      currency:
+        const: INR
+      totals:
+        type: array
+        minItems: 2
+        maxItems: 2
+        items:
+          $ref: "#/$defs/Total"
+      line_items:
+        type: array
+        minItems: 1
+        maxItems: 100
+        items:
+          $ref: "#/$defs/CartLine"
+      messages:
+        type: array
+        items:
+          $ref: "#/$defs/Message"
+  EmptyCart:
+    description: No lines. Either never created (id "", total_price null) or emptied (same cart id, ₹0.00).
+    oneOf:
+      - title: never created
+        type: object
+        additionalProperties: false
+        required:
+          - id
+          - item_count
+          - total_price
+          - currency
+          - totals
+          - line_items
+          - messages
+        properties:
+          id:
+            const: ""
+          item_count:
+            const: 0
+          total_price:
+            type: "null"
+          currency:
+            const: ""
+          totals:
+            type: array
+            maxItems: 0
+          line_items:
+            type: array
+            maxItems: 0
+          messages:
+            type: array
+            items:
+              $ref: "#/$defs/Message"
+      - title: emptied
+        type: object
+        additionalProperties: false
+        required:
+          - id
+          - item_count
+          - total_price
+          - currency
+          - totals
+          - line_items
+          - messages
+        properties:
+          id:
+            type: string
+            pattern: ^gid://shopify/Cart/[A-Za-z0-9_-]+\?key=[0-9a-f]{32}$
+          item_count:
+            const: 0
+          total_price:
+            allOf:
+              - $ref: "#/$defs/Money"
+              - properties:
+                  amount:
+                    const: 0
+          currency:
+            const: INR
+          totals:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items:
+              $ref: "#/$defs/Total"
+          line_items:
+            type: array
+            maxItems: 0
+          messages:
+            type: array
+            items:
+              $ref: "#/$defs/Message"
+  Cart:
+    description: Any cart state.
+    oneOf:
+      - $ref: "#/$defs/ActiveCart"
+      - $ref: "#/$defs/EmptyCart"
+  CancelResult:
+    type: object
+    additionalProperties: false
+    required:
+      - cleared
+      - previous_item_count
+    properties:
+      cleared:
+        const: true
+      previous_item_count:
+        type: integer
+        minimum: 0
+  OptionDef:
+    type: object
+    additionalProperties: false
+    required:
+      - name
+      - values
+    properties:
+      name:
+        type: string
+      values:
+        type: array
+        minItems: 1
+        items:
+          type: string
+  SearchProduct:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - title
+      - handle
+      - variant_id
+      - url
+      - price_range
+      - image
+      - available
+      - variant_count
+      - options
+      - product_type
+      - vendor
+    properties:
+      id:
+        type: string
+        pattern: ^gid://shopify/Product/[0-9]+$
+      title:
+        type: string
+      handle:
+        type: string
+      variant_id:
+        type: string
+        pattern: ^gid://shopify/ProductVariant/[0-9]+$
+      url:
+        type: string
+        pattern: ^/products/
+      price_range:
+        $ref: "#/$defs/Money"
+      image:
+        type: string
+      available:
+        type: boolean
+      variant_count:
+        type: integer
+        minimum: 1
+      options:
+        type: array
+        items:
+          $ref: "#/$defs/OptionDef"
+      product_type:
+        enum:
+          - Mobiles
+          - Shoes
+          - Mobile covers
+      vendor:
+        type: string
+  SearchResult:
+    type: object
+    additionalProperties: false
+    required:
+      - products
+    properties:
+      products:
+        type: array
+        maxItems: 10
+        items:
+          $ref: "#/$defs/SearchProduct"
+  Variant:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - title
+      - available
+      - price
+      - selected_options
+    properties:
+      id:
+        type: string
+        pattern: ^gid://shopify/ProductVariant/[0-9]+$
+      title:
+        type: string
+      available:
+        type: boolean
+      price:
+        $ref: "#/$defs/Money"
+      selected_options:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+            - value
+          properties:
+            name:
+              type: string
+            value:
+              type: string
+  Product:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - title
+      - handle
+      - url
+      - image
+      - product_type
+      - vendor
+      - options
+      - variants
+      - selected_variant
+    properties:
+      id:
+        type: string
+        pattern: ^gid://shopify/Product/[0-9]+$
+      title:
+        type: string
+      handle:
+        type: string
+      url:
+        type: string
+      image:
+        type: string
+      product_type:
+        enum:
+          - Mobiles
+          - Shoes
+          - Mobile covers
+      vendor:
+        type: string
+      options:
+        type: array
+        items:
+          $ref: "#/$defs/OptionDef"
+      variants:
+        type: array
+        minItems: 1
+        items:
+          $ref: "#/$defs/Variant"
+      selected_variant:
+        oneOf:
+          - type: "null"
+          - $ref: "#/$defs/Variant"
+  ErrorResult:
+    description: Error result for tools that have no cart to return.
+    type: object
+    additionalProperties: false
+    required:
+      - messages
+    properties:
+      messages:
+        type: array
+        minItems: 1
+        items:
+          $ref: "#/$defs/Message"

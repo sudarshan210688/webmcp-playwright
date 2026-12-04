@@ -1,0 +1,28 @@
+{
+  "name": "webmcp-playwright-shopify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "shop": "node ../demo-shop/server.js",
+    "probe": "node probe/probe.mjs",
+    "check:contract": "node scripts/check-contract.mjs",
+    "test": "playwright test",
+    "test:normal": "playwright test --project=normal",
+    "test:reload": "playwright test --project=reload",
+    "report": "playwright show-report",
+    "contract:export": "node scripts/export-contract.mjs",
+    "shop-guide:export": "node scripts/export-shop-guide.mjs"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.10.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "marked": "^15.0.12",
+    "typescript": "^5.7.0",
+    "yaml": "^2.9.1"
+  }
+}

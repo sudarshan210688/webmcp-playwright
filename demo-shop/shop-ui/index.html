@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebMCP Playground</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="/" data-testid="logo">WebMCP <span>Playground</span></a>
+    <form class="search" id="searchForm" role="search">
+      <input id="q" name="q" type="search" placeholder="Search mobiles, shoes, covers…" aria-label="Search products" data-testid="search-input">
+      <button type="submit">Search</button>
+    </form>
+    <button class="bag" id="bagBtn" type="button" data-testid="bag-button" aria-controls="drawer">
+      Bag (<span id="bagCount" data-testid="bag-count">0</span>)
+    </button>
+  </header>
+
+  <div class="status" id="webmcpStatus" data-testid="webmcp-status">Checking WebMCP…</div>
+
+  <main class="wrap">
+    <div class="titlebar">
+      <div>
+        <h1>Product catalog</h1>
+        <p class="lead">Practice store for testing WebMCP tools with Playwright. Fictional products · prices in INR · nothing is for sale.</p>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="Filter by category">
+        <button type="button" class="chip on" data-q="" data-testid="filter-all">All</button>
+        <button type="button" class="chip" data-q="phone" data-testid="filter-mobiles">Mobiles</button>
+        <button type="button" class="chip" data-q="shoes" data-testid="filter-shoes">Shoes</button>
+        <button type="button" class="chip" data-q="cover" data-testid="filter-covers">Mobile covers</button>
+      </div>
+    </div>
+    <div class="grid" id="grid" data-testid="product-grid"></div>
+  </main>
+
+  <footer class="foot" data-testid="footer">
+    <span>© 2026 Sudarshan Ramanujam</span>
+    <span class="mono">WebMCP · Playwright</span>
+  </footer>
+
+  <aside class="drawer" id="drawer" aria-hidden="true" data-testid="cart-drawer">
+    <div class="drawer-head">
+      <h2>Your bag</h2>
+      <button type="button" id="closeDrawer" aria-label="Close bag">✕</button>
+    </div>
+    <ul class="lines" id="lines" data-testid="cart-lines"></ul>
+    <div class="drawer-foot">
+      <div class="total">Total <strong id="cartTotal" data-testid="cart-total">₹0.00</strong></div>
+      <button type="button" class="ghost" id="emptyBag" data-testid="empty-bag">Empty bag</button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <ol class="activity" id="activity" aria-live="polite" data-testid="agent-activity"></ol>
+
+  <script src="/shop-api.js"></script>
+  <script src="/app.js"></script>
+  <script src="/webmcp-tools.js"></script>
+</body>
+</html>

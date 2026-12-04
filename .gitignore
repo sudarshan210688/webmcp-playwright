@@ -1,0 +1,10 @@
+# Dependencies and test output
+node_modules/
+test-results/
+playwright-report/
+playwright-tests/probe/output/
+
+# Private working files
+/specs/
+/CLAUDE.md
+.claude/
