@@ -1,72 +1,62 @@
 # WebMCP Playground × Playwright
 
-Testing the tools an AI agent can call on a web page, with Playwright and TypeScript.
+![WebMCP Playground × Playwright](./WebMCP-Playground-banner.png)
 
-![An agent's tool calls fill and empty the shop's cart](docs/images/crud-run.gif)
+![TypeScript](https://img.shields.io/badge/TypeScript-26282B?style=flat-square) ![6 WebMCP tools](https://img.shields.io/badge/6%20WebMCP%20tools-934A25?style=flat-square) ![77 tests](https://img.shields.io/badge/77%20tests-16645D?style=flat-square)
 
-## What it does
+**A local shop where you can test what an AI agent can do in a browser.**
 
-- **A small shop** (`demo-shop/`) offers 6 WebMCP tools: an AI agent can search products and fill a
-  cart by calling them, instead of clicking buttons.
-- **A contract** (`contracts/`) describes every tool: its inputs, what it returns, its errors and its rules.
-  Read it as a PDF: [WebMCP-Playground-Contract-v1.1.0.pdf](docs/contract/WebMCP-Playground-Contract-v1.1.0.pdf).
-- **Playwright tests** (`playwright-tests/`) check that the shop does exactly what the contract says.
+Six WebMCP tools let an agent search products and manage a cart. Playwright calls the tools directly, checks their responses against a shared contract and compares them with what a shopper sees. The tests run without an AI agent.
 
-## Run it
+[Setup guide](INSTALLATION.md) · [Contract v1.1.0 (PDF)](docs/contract/WebMCP-Playground-Contract-v1.1.0.pdf) · [Saved test report](docs/report/)
 
-You need Google Chrome 149+ and Node.js 20+.
+## Run the suite
 
-```
-cd playwright-tests
+Use Google Chrome 149+ and Node.js 20+. The tests start the demo shop automatically.
+
+```sh
+git clone https://github.com/sudarshan210688/webmcp-playwright.git
+cd webmcp-playwright/playwright-tests
 npm install
 npm test
+npm run report
 ```
 
-The tests start the shop for you. Expect **77 passed**. See the report with `npm run report`.
+The repository’s recorded run shows **77 passing tests in about 90 seconds**. Compare your report with the [saved run](docs/report/) if you see a difference.
 
-Everything else (trying the tools by hand, all commands, troubleshooting) is in [INSTALLATION.md](INSTALLATION.md).
+## Follow one cart journey
 
-## Folders
+Search for a product, add it, change its quantity and empty the cart. After each step, compare the tool result with the bag count and cart drawer. The suite repeats the journey with a page refresh after adding an item to check that the tools remain usable.
 
-| Folder | What's in it |
-|---|---|
-| `demo-shop/` | The shop: mobiles, shoes and mobile covers, all made up. Start it with `npm start`. Its own install guide: [INSTALLATION.pdf](demo-shop/INSTALLATION.pdf). |
-| `contracts/` | The contract: JSON (the file you edit), a YAML copy, and the schema the contract follows. |
-| `playwright-tests/` | The tests. |
-| `docs/` | The contract PDF, screenshots and a copy of the test report. |
+```mermaid
+flowchart TD
+  A[Tool contract] --> B[Call a tool in Playwright]
+  B --> C[Read the returned cart]
+  B --> D[Inspect the visible cart]
+  C --> E[Compare items and totals]
+  D --> E
+```
 
-## How the tests work
+| Check | What a failure can reveal |
+| --- | --- |
+| Tool discovery | A missing tool or a change to its description, inputs or hints |
+| Contract examples | An unexpected response or an incorrect total |
+| Invalid input | A rejected request that still changes the cart |
+| UI parity | A visible quantity that disagrees with the tool result |
 
-- **Contract checks:** the shop offers exactly the tools the contract describes, with the same
-  descriptions, inputs and hints.
-- **Behaviour checks:** every example in the contract runs as a test, bad input is refused, and the
-  totals add up.
-- **Journey:** search, add, update and empty the cart, checking after every step that the bag on
-  screen matches what the tools say.
+## What the tests caught
 
-Tests use page objects for what a person sees (the bag count, the cart drawer) and one tool object
-for what an agent calls. Checking that the two agree is then a single line.
+Two tools accepted invalid input. One also changed the cart. Both now reject the invalid requests. When writing a negative test, capture the cart before the call and confirm it stays unchanged afterwards.
 
-**Two runs.** Some shops refresh the page after you add something to the cart. So the tests run twice:
-once without the refresh and once with it, to prove the tools still work after the page reloads.
+Cart changes in this local demo happen without a confirmation prompt. The suite reports that behaviour. Use the included fictional shop for repeatable runs.
 
-## Results
+## Explore the code
 
-77 tests pass in about a minute and a half.
+- [Demo shop](demo-shop/) and [manual setup (PDF)](demo-shop/INSTALLATION.pdf) for trying the tools yourself.
+- [Contracts](contracts/) for the editable JSON, YAML copy and schema.
+- [Playwright tests](playwright-tests/) for the tool object and UI page objects.
+- [Documentation](docs/) for screenshots, the contract and test evidence.
 
-![Test report](docs/images/report.png)
-
-A copy of the full report is in [docs/report/](docs/report/index.html).
-
-## What testing found
-
-- **Tools must check their own input.** The tests caught two tools accepting bad input; one even
-  changed the cart. Both now refuse it.
-- **Nothing asks the agent to confirm before changing the cart.** Real shops' cart tools work this way
-  too, so the shop does the same and the tests report it.
-- **Live shops block automated test runs** with a "verify you are human" check after a few tries.
-  That's why this project tests its own local shop.
-
----
+To record a journey on another WebMCP-enabled application, see [ParityWright QA](https://github.com/sudarshan210688/paritywright).
 
 © 2026 Sudarshan Ramanujam
